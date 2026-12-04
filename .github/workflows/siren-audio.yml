@@ -12,6 +12,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
       - name: Fetch original recordings
         shell: bash
         run: |
@@ -19,7 +22,7 @@ jobs:
           mkdir -p audio
           for name in sirena-politsii.mp3 pa-640-yelp.mp3; do
             curl --fail --location --retry 3 --max-time 60 "https://www.myinstants.com/media/sounds/$name" -o "audio/$name"
-            ffprobe -v error -select_streams a:0 -show_entries stream=codec_name -of csv=p=0 "audio/$name" | grep -q '^mp3'
+            python3 -c 'import sys; d=open(sys.argv[1],"rb").read(); assert len(d)>1000 and (d.startswith(b"ID3") or (d[0]==255 and d[1]&224==224)), "Not an MP3"' "audio/$name"
           done
       - name: Save audio assets
         run: |
