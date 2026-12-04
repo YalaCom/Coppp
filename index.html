@@ -15,8 +15,7 @@ const items=[
 {group:'Длинные сирены',name:'Сирена полиции',file:'sirena-politsii.mp3',slug:'sirena-politsii-73904',tone:'#7faaf7',loop:true},
 {group:'Длинные сирены',name:'Быстрая сирена (Yelp)',file:'pa-640-yelp.mp3',slug:'fs-pa640-yelp-33361',tone:'#8ed5f6',loop:true},
 {group:'Голосовые команды',name:'Вправо прижимаемся, останавливаемся',file:'vpravo-prizhimaemsia-ostanavlivaemsia.mp3',slug:'vpravo-prizhimaemsia-ostanavlivaemsia-27192',tone:'#95dbaf'},
-{group:'Голосовые команды',name:'К обочине прижимаемся',file:'k-obochine-prizhimaemsia.mp3',slug:'k-obochine-prizhimaemsia-71264',tone:'#78cdb5'},
-{group:'Голосовые команды',name:'Останавливаемся, стрелять будем',url:'https://zvukipro.com/index.php?do=download&id=53666',source:'https://zvukipro.com/situacii/2806-zvuki-s-trebovanijami-sotrudnikov-dps.html',tone:'#b9e5a0'}
+{group:'Голосовые команды',name:'К обочине прижимаемся',file:'k-obochine-prizhimaemsia.mp3',slug:'k-obochine-prizhimaemsia-71264',tone:'#78cdb5'}
 ];
 const board=document.querySelector('#board'),status=document.querySelector('#status'),sources=document.querySelector('#sources');let serial=0;
 let ctx;
@@ -27,32 +26,40 @@ function makeLoop(buffer,context){
  const step=Math.max(1,Math.round(sr*.01)),rms=[];let peak=0;
  for(let p=0;p<n;p+=step){let sum=0;const len=Math.min(step,n-p);for(let i=p;i<p+len;i++)sum+=mono[i]*mono[i];const v=Math.sqrt(sum/len);rms.push(v);peak=Math.max(peak,v)}
  if(!peak)throw new Error('Empty sound');
- const threshold=peak*.12;let a=0,b=rms.length-1;while(a<b&&rms[a]<threshold)a++;while(b>a&&rms[b]<threshold)b--;
- const first=Math.min(n-1,(a+1)*step),last=Math.max(first,Math.min(n,b*step));
- if(last-first<sr*.15)return buffer;
- // Estimate the local tone and direction of change from zero crossings.
- const hop=Math.max(1,Math.round(sr*.02)),win=Math.max(8,Math.round(sr*.035)),features=[];
- for(let p=first;p+win<last;p+=hop){let crossings=0,power=0;for(let i=p+1;i<p+win;i++){if(mono[i-1]<=0&&mono[i]>0)crossings++;power+=mono[i]*mono[i]}features.push({p,f:crossings*sr/win,amp:Math.sqrt(power/win)})}
- let s=first,e=last,best=Infinity;
- // Match tone, level and pitch trajectory at the two seam points.
- const size=features.length,edge=Math.max(2,Math.floor(size*.33)),minGap=Math.max(5,Math.floor(size*.3));
- for(let i=2;i<Math.min(edge,size-4);i++)for(let j=Math.max(i+minGap,size-edge);j<size-2;j++){
-   let cost=0;for(let k=-2;k<=2;k++){const x=features[i+k],y=features[j+k];cost+=Math.abs(x.f-y.f)/Math.max(100,x.f,y.f)+.3*Math.abs(x.amp-y.amp)/peak}
-   cost+=.15*(i+size-j)/size;
-   if(cost<best){best=cost;s=features[i].p;e=features[j].p}
+ // Ignore quiet head/tail and choose the longest uninterrupted audible section.
+ const threshold=peak*.065;let begin=-1,lastLoud=-1,bestA=0,bestB=0;
+ for(let i=0;i<=rms.length;i++){
+  if(i<rms.length&&rms[i]>=threshold){if(begin<0)begin=i;lastLoud=i}
+  if(begin>=0&&(i===rms.length||i-lastLoud>=5)){
+   if(lastLoud-begin+1>bestB-bestA){bestA=begin;bestB=lastLoud+1}begin=-1;lastLoud=-1;
+  }
  }
- // Refine waveform phase within a few milliseconds, maximizing correlation.
- const fade=Math.min(Math.round(sr*.018),Math.floor((e-s)/8),s);
- if(fade<4||e-s<sr*.1)return buffer;
- const stride=Math.max(1,Math.floor(sr/12000)),radius=Math.round(sr*.004);let shift=0,score=-Infinity;
- for(let d=-radius;d<=radius;d+=stride){if(e+d>last||e+d-fade<s+fade)continue;let xy=0,xx=0,yy=0;for(let i=0;i<fade;i+=stride){const x=mono[s-fade+i],y=mono[e+d-fade+i];xy+=x*y;xx+=x*x;yy+=y*y}const c=xy/Math.sqrt(xx*yy+1e-20);if(c>score){score=c;shift=d}}
- e+=shift;const out=context.createBuffer(channels.length,e-s,sr);
- for(let c=0;c<channels.length;c++){const src=channels[c],dst=out.getChannelData(c);dst.set(src.subarray(s,e));for(let i=0;i<fade;i++){const t=i/(fade-1),w=.5-.5*Math.cos(Math.PI*t),idx=dst.length-fade+i;dst[idx]=dst[idx]*(1-w)+src[s-fade+i]*w}}
+ const first=bestA*step,last=Math.min(n,bestB*step),length=last-first;
+ if(length<sr*.12)throw new Error('No continuous siren');
+ const fade=Math.min(Math.round(sr*.025),Math.floor(length/12));
+ const hop=Math.max(1,Math.round(sr*.015)),win=Math.max(8,Math.round(sr*.04)),features=[];
+ for(let p=first;p+win<last;p+=hop){let crossings=0,power=0;for(let i=p+1;i<p+win;i++){if(mono[i-1]<=0&&mono[i]>0)crossings++;power+=mono[i]*mono[i]}features.push({p,f:crossings*sr/win,amp:Math.sqrt(power/win)})}
+ let start=first,end=last,best=Infinity;
+ // Match pitch, direction of sweep and loudness across multiple frames.
+ const size=features.length,edge=Math.max(3,Math.floor(size*.4)),minGap=Math.max(5,Math.floor(size*.30));
+ for(let i=2;i<Math.min(edge,size-4);i++)for(let j=Math.max(i+minGap,size-edge);j<size-2;j++){
+   let cost=0;for(let k=-2;k<=2;k++){const x=features[i+k],y=features[j+k];cost+=Math.abs(x.f-y.f)/Math.max(100,x.f,y.f)+.5*Math.abs(x.amp-y.amp)/peak}
+   cost+=.08*(i+size-j)/size;
+   if(cost<best){best=cost;start=features[i].p;end=Math.min(last,features[j].p+fade)}
+ }
+ // Align the overlap at sample level so the two waveforms do not cancel.
+ const stride=Math.max(1,Math.floor(sr/16000)),radius=Math.round(sr*.004);let shift=0,score=-Infinity;
+ for(let d=-radius;d<=radius;d+=stride){if(end+d>last||end+d-fade<=start+fade)continue;let xy=0,xx=0,yy=0;for(let i=0;i<fade;i+=stride){const x=mono[start+i],y=mono[end+d-fade+i];xy+=x*y;xx+=x*x;yy+=y*y}const c=xy/Math.sqrt(xx*yy+1e-20);if(c>score){score=c;shift=d}}
+ end+=shift;
+ const count=end-start-fade;if(count<fade*2)throw new Error('Siren loop too short');
+ // The first sample follows the last crossfaded sample; no extra silent frame.
+ const out=context.createBuffer(channels.length,count,sr);
+ for(let c=0;c<channels.length;c++){const src=channels[c],dst=out.getChannelData(c);dst.set(src.subarray(start+fade,end));for(let i=0;i<fade;i++){const t=i/(fade-1),w=.5-.5*Math.cos(Math.PI*t),idx=count-fade+i;dst[idx]=dst[idx]*(1-w)+src[start+i]*w}}
  return out;
 }
 async function loadLoop(item,context){
  if(item.buffer)return item.buffer;
- if(!item.loading)item.loading=(async()=>{let error;for(const url of ['audio/'+item.file,base+item.file]){try{const response=await fetch(url);if(!response.ok)throw new Error('HTTP '+response.status);const data=await response.arrayBuffer();const decoded=await context.decodeAudioData(data);return item.buffer=makeLoop(decoded,context)}catch(e){error=e}}throw error})().finally(()=>{item.loading=null});
+ if(!item.loading)item.loading=(async()=>{let error;for(const url of ['audio/'+item.file,'https://raw.githubusercontent.com/YalaCom/Coppp/main/audio/'+item.file,base+item.file]){try{const response=await fetch(url,{cache:'no-cache'});if(!response.ok)throw new Error('HTTP '+response.status);const data=await response.arrayBuffer();const decoded=await context.decodeAudioData(data);return item.buffer=makeLoop(decoded,context)}catch(e){error=e}}throw error})().finally(()=>{item.loading=null});
  return item.loading;
 }
 function reset(item){item.token=++serial;if(item.node){try{item.node.stop()}catch(e){}item.node.disconnect();item.node=null}item.audio.pause();try{item.audio.currentTime=0}catch(e){}item.active=false;item.button.classList.remove('active');item.button.setAttribute('aria-pressed','false')}
@@ -62,14 +69,13 @@ async function play(item){
  if(item.loop)items.filter(i=>i.loop&&i!==item).forEach(reset);
  reset(item);const token=++serial;item.token=token;item.active=true;item.button.classList.add('active');item.button.setAttribute('aria-pressed','true');update();
  try{
-  if(item.loop){const context=audioContext();await context.resume();const buffer=await loadLoop(item,context);if(item.token!==token)return;const node=context.createBufferSource();node.buffer=buffer;node.loop=true;node.connect(context.destination);item.node=node;node.start();}
+  if(item.loop){const context=audioContext();status.textContent='Подготовка сирены…';await context.resume();const buffer=await loadLoop(item,context);if(item.token!==token)return;const node=context.createBufferSource();node.buffer=buffer;node.loop=true;node.connect(context.destination);item.node=node;node.start();update();}
   else await item.audio.play();
  }catch(e){if(item.token!==token)return;
-  // Preserve the original playable sound if cross-origin decoding is blocked.
-  if(item.loop){try{await item.audio.play();if(item.token===token)status.textContent='Обычный повтор: бесшовная обработка недоступна для этого источника.';return}catch(e){}}
+  if(item.loop){reset(item);status.textContent='Не удалось подготовить непрерывную сирену. Обнови страницу после загрузки аудио.';return;}
   if(item.token!==token)return;reset(item);status.textContent='Не удалось загрузить: '+item.name+'. Проверь интернет или открой источник.';
  }
 }
-for(const group of [...new Set(items.map(i=>i.group))]){const section=document.createElement('section'),heading=document.createElement('h2'),grid=document.createElement('div');heading.textContent=group;grid.className='grid';section.append(heading,grid);board.append(section);for(const item of items.filter(i=>i.group===group)){item.audio=new Audio();item.audio.preload='auto';item.audio.src=item.url||base+item.file;item.audio.loop=!!item.loop;const button=document.createElement('button');button.type='button';button.className='pad';button.style.setProperty('--tone',item.tone);button.setAttribute('aria-pressed','false');const top=document.createElement('div');top.className='top';const small=document.createElement('small');small.textContent=item.loop?'ПОВТОР':'ЗВУК';const dot=document.createElement('span');dot.className='dot';top.append(small,dot);const strong=document.createElement('strong');strong.textContent=item.name;button.append(top,strong);item.button=button;button.addEventListener('click',()=>play(item));item.audio.addEventListener('ended',()=>{reset(item);update()});item.audio.addEventListener('error',()=>{if(item.active&&!item.loop){reset(item);status.textContent='Аудио недоступно: '+item.name}});grid.append(button);const li=document.createElement('li'),a=document.createElement('a');a.href=item.source||'https://www.myinstants.com/en/instant/'+item.slug+'/';a.target='_blank';a.rel='noopener noreferrer';a.textContent=item.name;li.append(a);sources.append(li)}}
+for(const group of [...new Set(items.map(i=>i.group))]){const section=document.createElement('section'),heading=document.createElement('h2'),grid=document.createElement('div');heading.textContent=group;grid.className='grid';section.append(heading,grid);board.append(section);for(const item of items.filter(i=>i.group===group)){item.audio=new Audio();item.audio.preload='auto';item.audio.src=item.url||base+item.file;item.audio.loop=false;const button=document.createElement('button');button.type='button';button.className='pad';button.style.setProperty('--tone',item.tone);button.setAttribute('aria-pressed','false');const top=document.createElement('div');top.className='top';const small=document.createElement('small');small.textContent=item.loop?'ПОВТОР':'ЗВУК';const dot=document.createElement('span');dot.className='dot';top.append(small,dot);const strong=document.createElement('strong');strong.textContent=item.name;button.append(top,strong);item.button=button;button.addEventListener('click',()=>play(item));item.audio.addEventListener('ended',()=>{reset(item);update()});item.audio.addEventListener('error',()=>{if(item.active&&!item.loop){reset(item);status.textContent='Аудио недоступно: '+item.name}});grid.append(button);const li=document.createElement('li'),a=document.createElement('a');a.href=item.source||'https://www.myinstants.com/en/instant/'+item.slug+'/';a.target='_blank';a.rel='noopener noreferrer';a.textContent=item.name;li.append(a);sources.append(li)}}
 document.querySelector('#stop').addEventListener('click',()=>{items.forEach(reset);update()});window.addEventListener('pagehide',()=>items.forEach(reset));
 </script></body></html>
