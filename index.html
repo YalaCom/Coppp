@@ -15,7 +15,9 @@ const items=[
 {group:'Длинные сирены',name:'Сирена полиции',file:'sirena-politsii.mp3',slug:'sirena-politsii-73904',tone:'#7faaf7',loop:true},
 {group:'Длинные сирены',name:'Сирена №1',file:'sirena1.mp3',slug:'sirena1-93798',tone:'#8ed5f6',loop:true},
 {group:'Длинные сирены',name:'Сирена №2',file:'sirena2.mp3',slug:'sirena2-59759',tone:'#adabfa',loop:true},
-{group:'Голосовые команды',name:'Вправо прижимаемся, останавливаемся',file:'vpravo-prizhimaemsia-ostanavlivaemsia.mp3',slug:'vpravo-prizhimaemsia-ostanavlivaemsia-27192',tone:'#95dbaf'}
+{group:'Голосовые команды',name:'Вправо прижимаемся, останавливаемся',file:'vpravo-prizhimaemsia-ostanavlivaemsia.mp3',slug:'vpravo-prizhimaemsia-ostanavlivaemsia-27192',tone:'#95dbaf'},
+{group:'Голосовые команды',name:'К обочине прижимаемся',file:'k-obochine-prizhimaemsia.mp3',slug:'k-obochine-prizhimaemsia-71264',tone:'#78cdb5'},
+{group:'Голосовые команды',name:'Водитель, прижмитесь к обочине!',file:'mm_Og1qGVK.mp3',slug:'mw-68470',tone:'#b9e5a0'}
 ];
 const board=document.querySelector('#board'),status=document.querySelector('#status'),sources=document.querySelector('#sources');let serial=0;
 function reset(item){item.token=++serial;item.audio.pause();try{item.audio.currentTime=0}catch(e){}item.active=false;item.button.classList.remove('active');item.button.setAttribute('aria-pressed','false')}
